@@ -10,6 +10,7 @@ services:
       - REDIS_URL=redis://redis:6379/5
       - DJANGO_SETTINGS_MODULE=attendee.settings.development
       - ENABLE_CHROME_SANDBOX=false
+      - EXTERNAL_WEBHOOK_SITE_DOMAIN=attendee.aryma.ai
     command: "celery -A attendee worker -l INFO"
 
   attendee-scheduler-local:
@@ -37,6 +38,7 @@ services:
       - POSTGRES_HOST=postgres
       - REDIS_URL=redis://redis:6379/5
       - DJANGO_SETTINGS_MODULE=attendee.settings.development
+      - ALLOWED_HOSTS=localhost,127.0.0.1,attendee.aryma.ai
     command: python manage.py runserver 0.0.0.0:8000
     entrypoint: []
 
