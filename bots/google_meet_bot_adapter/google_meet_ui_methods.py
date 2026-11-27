@@ -76,6 +76,31 @@ class GoogleMeetUIMethods:
                 if last_attempt:
                     raise e
 
+    # LOCAL PATCH (emmy, 2026-11-27): Meet laid something over "More options" after
+    # captions were on (ElementClickInterceptedException), and a plain click_element turned
+    # that into a full leave-and-rejoin every ~14 s. Name what is in the way, try to clear
+    # it (Escape closes Meet menus, tips and dialogs; "Got it" closes the known notice),
+    # then fall back to a JavaScript click, which no overlay can intercept.
+    def press_escape(self):
+        try:
+            ActionChains(self.driver).send_keys(Keys.ESCAPE).perform()
+        except Exception as e:
+            logger.warning(f"Could not press Escape: {e.__class__.__name__}")
+
+    def click_element_past_overlays(self, element, step, attempts=3):
+        for attempt_index in range(attempts):
+            try:
+                self.click_element(element, step)
+                return
+            except UiCouldNotClickElementException as e:
+                detail = str(getattr(e.inner_exception, "msg", "") or e.inner_exception or "")
+                logger.warning(f"Click for step {step} was blocked (attempt {attempt_index + 1}/{attempts}): {detail[:400]}")
+                self.press_escape()
+                self.click_others_may_see_your_meeting_differently_button(step)
+                time.sleep(0.5)
+        logger.warning(f"Step {step} still blocked after {attempts} attempts, clicking it with JavaScript")
+        self.click_element_forcefully(element, step)
+
     # Do it via javascript to avoid the element not being interactable exception
     def click_element_forcefully(self, element, step):
         try:
@@ -1238,7 +1263,16 @@ class GoogleMeetUIMethods:
             self.disable_incoming_video_in_ui()
 
         if self.google_meet_closed_captions_language:
-            self.select_language(self.google_meet_closed_captions_language)
+            # LOCAL PATCH (emmy, 2026-11-27): captions are already on by here; the language
+            # is a refinement. A failure in this menu used to be a failed join -> leave and
+            # rejoin in a loop. Now the bot stays with Meet's default caption language.
+            try:
+                self.select_language(self.google_meet_closed_captions_language)
+            except (UiCouldNotClickElementException, UiCouldNotLocateElementException) as e:
+                logger.warning(f"Could not set the captions language to {self.google_meet_closed_captions_language} "
+                               f"(step {getattr(e, 'step', '?')}); staying in the meeting with Meet's default captions language")
+                self.press_escape()
+                self.press_escape()
 
         if os.getenv("DO_NOT_RECORD_MEETING_REACTIONS") == "true":
             self.turn_off_reactions()
@@ -1283,7 +1317,7 @@ class GoogleMeetUIMethods:
             wait_time_seconds=6,
         )
         logger.info("Clicking the more options button...")
-        self.click_element(more_options_button, "more_options_button")
+        self.click_element_past_overlays(more_options_button, "more_options_button")
 
         logger.info("Waiting for the settings list item...")
         settings_list_item = self.locate_element(
@@ -1292,7 +1326,7 @@ class GoogleMeetUIMethods:
             wait_time_seconds=6,
         )
         logger.info("Clicking the settings list item...")
-        self.click_element(settings_list_item, "settings_list_item")
+        self.click_element_past_overlays(settings_list_item, "settings_list_item")
 
         logger.info("Waiting for the captions button")
         self.locate_element(
